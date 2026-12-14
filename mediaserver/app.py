@@ -1326,13 +1326,15 @@ def create_app() -> Flask:
         )
 
     @app.delete("/upload/<asset_id>")
-    def delete(asset_id):
+    @app.delete("/upload/<asset_id>/trash", defaults={"trash_only": True})
+    def delete(asset_id, trash_only=False):
         """Delete an OLDAP media resource and its local asset files.
 
         A Staging discard supplies ``expectedResourceIri`` and
         ``stagingOnly=true``. The media lookup must then resolve that exact
         resource and expose Staging membership before any mutation occurs.
-        The authoritative OLDAP deletion must succeed before files are withdrawn.
+        The Trash route also binds the current system folder in the OLDAP delete
+        transaction. The authoritative deletion must succeed before files are withdrawn.
         Conflicts and ambiguous responses leave originals continuously available;
         filesystem cleanup failures after logical deletion report cleanupPending.
         """
@@ -1345,7 +1347,12 @@ def create_app() -> Flask:
             return jsonify({"error": "Invalid asset identifier"}), 400
 
         expected_resource_iri = request.args.get("expectedResourceIri", "").strip()
-        staging_only = request.args.get("stagingOnly", "").lower() == "true"
+        expected_trash = request.args.get("expectedTrashFolderIri", "").strip()
+        if trash_only and not expected_trash:
+            return jsonify({"error": "expectedTrashFolderIri is required"}), 400
+        staging_only = (
+            trash_only or request.args.get("stagingOnly", "").lower() == "true"
+        )
         if staging_only and not expected_resource_iri:
             return (
                 jsonify(
@@ -1454,7 +1461,20 @@ def create_app() -> Flask:
         iri_esc = quote(iri, safe="")
         url = f"{oldap_api_url}/data/{project_id}/{iri_esc}"
         try:
-            response = requests.delete(url, headers=headers, timeout=10)
+            if trash_only:
+                url = f"{oldap_api_url}/staging/{project_id}/trash-media/{iri_esc}"
+                response = requests.delete(
+                    url,
+                    allow_redirects=False,
+                    params={
+                        "expectedTrashFolderIri": expected_trash,
+                        "expectedAssetId": asset_id,
+                    },
+                    headers=headers,
+                    timeout=10,
+                )
+            else:
+                response = requests.delete(url, headers=headers, timeout=10)
         except requests.exceptions.RequestException as exc:
             return jsonify({"error": f"Failed to delete OLDAP resource: {exc}"}), 502
         if response.status_code < 200 or response.status_code >= 300:
@@ -1466,6 +1486,22 @@ def create_app() -> Flask:
                     else 502
                 ),
             )
+
+        if trash_only:
+            try:
+                receipt = response.json()
+            except ValueError:
+                receipt = None
+            if (
+                response.status_code != 200
+                or not isinstance(receipt, dict)
+                or receipt.get("iri") != iri
+                or receipt.get("assetId") != asset_id
+            ):
+                return (
+                    jsonify({"error": "OLDAP did not confirm this Trash deletion"}),
+                    502,
+                )
 
         # OLDAP serializes the authoritative incoming-reference/archive checks.
         # Never withdraw an original based on the earlier, potentially stale GET.

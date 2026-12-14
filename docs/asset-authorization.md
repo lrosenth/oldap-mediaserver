@@ -49,3 +49,15 @@ Black, Poetry metadata (existing deprecation warnings) and diff checks pass.
 The owned real-export Jena run passes nine grouped asset checks plus 23 API
 and ten image checks. Source hashes are unchanged after cleanup. Both formerly
 accepted negative cases now return 403, while tokenless public access succeeds.
+
+## Permanent discard from Staging Trash
+
+`DELETE /upload/{assetId}/trash` requires an OLDAP access token and both query
+parameters `expectedResourceIri` and `expectedTrashFolderIri`. The caller must
+have effective `DATA_DELETE` on the selected medium. The media server resolves
+the expected IRI and delegates to the API's guarded Trash deletion route. OLDAP
+rechecks asset identity and direct membership in the area's canonical Trash
+within the deletion transaction. Only HTTP 200 with the expected IRI and asset
+ID confirms deletion. Redirects, conflicts and ambiguous responses leave files
+in place. A successful response may set `cleanupPending` if local
+cleanup requires operator attention after the resource was deleted.

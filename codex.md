@@ -10,7 +10,7 @@
 
 - Home activation (2026-11-04): helper and ingest/export/mobile workers now use `lrosenth/oldap-mediahelper:jena-0.2.17-rc1-04c2fd90eb1d-amd64` pinned at `sha256:8078872fa5a366fabed13734994bfee04e4223a85e9ea008de8ef1df7e8e6957`. HE-AAC and strict asset authorization are active; packaged codec and live auth/delivery checks pass. SIPI-2 0.1.0 and Caddy unchanged. Source/rollback evidence: sibling oldap-setup/docs/jena-apps-home.md. Earlier pending-deployment statements below are historical.
 
-- Jena migration checkout: this sibling retains the reviewed HE-AAC and asset-authorization work independently of the GraphDB checkout. `ansible/update-jena-home.yml` performs a home-only, digest-pinned helper/three-worker replacement from installed configuration with rollback. It preserves SIPI, Caddy, volumes and access keys; legacy mobile SIGINT requires an empty registry. Release provenance is in sibling oldap-setup/docs/jena-apps-home.md.
+- Jena migration checkout: this sibling retains the reviewed HE-AAC and asset-authorization work independently of the GraphDB checkout. `ansible/update-jena-home.yml` performs a home-only, digest-pinned helper/three-worker replacement from installed configuration with rollback. It accepts digest-pinned release tags and the original migration candidates. See ansible/README.md. It preserves SIPI, Caddy, volumes and access keys; legacy mobile SIGINT requires an empty registry. Release provenance is in sibling oldap-setup/docs/jena-apps-home.md.
 
 - Asset authorization correction (2026-10-31): Invalid supplied capabilities fail closed; matching IDs and integer permissions 1..6 required for signed/public resolution. Tokenless public delivery preserved. 374 mediahelper tests plus four subtests pass (20 skipped); owned real HTTP verifies nine asset, 23 API and ten image checks. Source-overlay container verified; rebuilt release/deployment still pending. See docs/asset-authorization.md.
 
@@ -567,3 +567,11 @@ processor preserves HE-AAC audio packets in web derivatives for both individual
 uploads and ZIP imports; originals remain unchanged. Video encoding is unchanged.
 Historical LC-only manifest snapshots remain schema-valid. See
 `docs/zip-import/v1/README.md`. Requires the next mediahelper deployment.
+
+## Local backend updates
+
+The sibling API's `make services-plan` / `make services-update` workflow selects
+verified local media images alongside native API/Jena updates. Generated
+`.local-services-images.json` and `.local-services-policy.lua` are ignored local
+selectors; tracked Compose defaults remain unchanged. See
+`../oldap-api/doc/jena-local-development.md` for selection and recovery.

@@ -202,8 +202,21 @@ def test_legacy_delete_coordinates_exact_mobile_files_with_the_worker_lock(
         assert asset_root.exists()
 
 
+@pytest.mark.parametrize(
+    ("trash_only", "acknowledgment"),
+    [
+        (False, "ok"),
+        (True, "ok"),
+        (True, "redirect"),
+        (True, "unknown"),
+        (True, "wrong_iri"),
+        (True, "wrong_asset"),
+        (True, "accepted"),
+        (True, "missing"),
+    ],
+)
 def test_staging_discard_withdraws_files_and_deletes_exact_oldap_resource(
-    media_app, monkeypatch
+    media_app, monkeypatch, trash_only, acknowledgment
 ):
     """A confirmed Staging discard removes one identity-bound RDF/file pair."""
 
@@ -241,23 +254,48 @@ def test_staging_discard_withdraws_files_and_deletes_exact_oldap_resource(
         )
 
     def fake_delete(url, **_kwargs):
+        if trash_only:
+            assert _kwargs["allow_redirects"] is False
+            assert _kwargs["params"] == {
+                "expectedTrashFolderIri": "testproject:Trash",
+                "expectedAssetId": asset_id,
+            }
         calls.append(("DELETE", url))
         assert asset_root.exists()
         assert list(asset_root.parent.glob(f".discard-{asset_id}-*")) == []
+        if trash_only:
+            receipt = {"iri": resource_iri, "assetId": asset_id}
+            if acknowledgment == "wrong_iri":
+                receipt["iri"] = "other:Resource"
+            if acknowledgment == "wrong_asset":
+                receipt["assetId"] = "other-asset"
+            return FakeResponse(
+                {"redirect": 302, "accepted": 202}.get(acknowledgment, 200),
+                {"unknown": {}, "missing": None}.get(acknowledgment, receipt),
+            )
         return FakeResponse(200, {"message": "deleted"})
 
     monkeypatch.setattr(module.requests, "get", fake_get)
     monkeypatch.setattr(module.requests, "delete", fake_delete)
 
     response = client.delete(
-        f"/upload/{asset_id}",
+        f"/upload/{asset_id}" + ("/trash" if trash_only else ""),
         query_string={
             "expectedResourceIri": resource_iri,
-            "stagingOnly": "true",
+            **(
+                {"expectedTrashFolderIri": "testproject:Trash"}
+                if trash_only
+                else {"stagingOnly": "true"}
+            ),
         },
         headers={"Authorization": f"Bearer {_upload_token()}"},
     )
 
+    if acknowledgment != "ok":
+        assert response.status_code == 502
+        assert (asset_root / "original" / "image.jpg").read_bytes() == b"image"
+        assert len(calls) == 2
+        return
     assert response.status_code == 200
     assert response.get_json() == {
         "message": f"Discarded asset {asset_id}",
@@ -267,7 +305,14 @@ def test_staging_discard_withdraws_files_and_deletes_exact_oldap_resource(
     }
     assert calls == [
         ("GET", "http://localhost:8000/data/mediaobject/iri/testproject%3AStagedImage"),
-        ("DELETE", "http://localhost:8000/data/testproject/testproject%3AStagedImage"),
+        (
+            "DELETE",
+            (
+                "http://localhost:8000/staging/testproject/trash-media/testproject%3AStagedImage"
+                if trash_only
+                else "http://localhost:8000/data/testproject/testproject%3AStagedImage"
+            ),
+        ),
     ]
     assert not asset_root.exists()
     assert list(asset_root.parent.glob(f".discard-{asset_id}-*")) == []

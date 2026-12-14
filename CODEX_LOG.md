@@ -1,3 +1,22 @@
+### Update 2026-12-14 21:17
+- Decisions: Release the guarded Trash route as mediahelper 0.2.18. Keep Home updates restricted to immutable mediahelper pins.
+- Implementation: Updated oldaplib from 0.7.21 to 1.2.14, refreshed the lock and Docker-exported runtime requirements. The Home playbook accepts release tag plus digest alongside migration pins.
+- Open: Publish accepted AMD64 and ARM64 images and activate on Home.
+- Risks/Assumptions: 417 tests and four subtests passed, 20 skipped. Focused Black, Poetry, diff, Ansible syntax and image pin checks passed. Poetry reports existing metadata warnings.
+
+### Update 2026-12-13 00:29
+- Decisions: Use a dedicated Trash-only route that fails closed against older API versions.
+- Implementation: DELETE /upload/{assetId}/trash uses the existing verified asset cleanup after an HTTP 200 receipt confirms the exact IRI and asset ID, with redirects disabled. Other upload and discard routes retain their contracts.
+- Verification: 417 tests passed; 20 skipped. Loopback HTTP through both services and disposable Jena preserved restored bytes and committed the matching deletion/outbox receipt.
+- Open: Release and deployment.
+- Risks/Assumptions: A guarded discard requires compatible frontend, media server and API versions.
+
+### Update 2026-11-26 00:45
+- Decisions: Let the sibling API local updater manage reviewed media runtime selections without changing tracked Compose defaults.
+- Implementation: Ignore its generated image override and SIPI policy files; preserve the existing archive-ignore change. Update/recovery instructions live in `../oldap-api/doc/jena-local-development.md`.
+- Open: Local update accepted: mediahelper 0.2.17, SIPI 1.0.3 and pinned policy; repeated update preserves container IDs/start times. Evidence: ../oldap-api/doc/local-services-update-results.json.
+- Risks/Assumptions: Runtime selectors and private receipts are machine-local; accepted image IDs and policy hashes must remain available. No archive data changes.
+
 ### Update 2026-11-25 23:03
 - Decisions: Keep the production-only JWT clock-tolerance policy across subsequent full media deployments through the existing custom-policy setting.
 - Implementation: Production group points to the documented sibling SIPI checkout; deployment receipt and rollback path recorded. Effective live Compose changes were restricted to the policy path/read-only mount; imageserver healthy, five peers unchanged, 16 fresh image requests pass and invalid token remains denied.

@@ -14,6 +14,22 @@ The inventory also contains a separate test target:
 See the [SIPI migration and fallback guide](../docs/sipi-deployment.md) for the
 current image selection and operational sequence.
 
+## Home image-only updates
+
+For an existing Home installation use `update-jena-home.yml` from this directory.
+Set `IMAGE` to the published `lrosenth/oldap-mediahelper:vX.Y.Z@sha256:…` index
+from the accepted release bundle. The playbook also accepts the original
+digest-pinned Jena migration candidate for rollback.
+
+```sh
+ansible-playbook -i inventory.ini update-jena-home.yml -l media.home.org -K \
+  -e "jena_mediahelper_image=$IMAGE"
+```
+
+Keep the API available during mobile worker drain. The playbook updates the
+helper and its three workers, leaving SIPI, Caddy and installed credentials in
+place. It restores the previous Compose file on activation failure.
+
 ## What gets deployed
 - `lrosenth/oldap-mediahelper:<explicit tag from mediaserver/VERSION>`
 - `lrosenth/sipi-2:<explicit version>` (or an explicit digest via `SIPI_IMAGE`)

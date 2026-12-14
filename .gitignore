@@ -230,3 +230,8 @@ fasnacht-media-*
 /exports/
 /import-records/
 /mobile-uploads/
+*.tar.gz
+
+# Generated local service selectors and policy; owned by the native updater.
+/.local-services-images.json
+/.local-services-policy.lua
