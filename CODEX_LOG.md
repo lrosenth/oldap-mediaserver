@@ -1,3 +1,9 @@
+### Update 2026-12-14 21:37
+- Decisions: Promote the two accepted mediahelper images from fc9c55d without updating latest.
+- Implementation: Published lrosenth/oldap-mediahelper:v0.2.18@sha256:5ab58530634c5baa53d90157080041ec44ad195348cd352b0e9ca2bad725f569. Registry platform manifests match the accepted AMD64 and ARM64 builds.
+- Open: Home activation is coordinated separately with the API and frontend.
+- Risks/Assumptions: Both platforms passed pip checks, imports and three worker signal tests each. Installed oldaplib 1.2.14 and exported requirements match on both platforms.
+
 ### Update 2026-12-14 21:17
 - Decisions: Release the guarded Trash route as mediahelper 0.2.18. Keep Home updates restricted to immutable mediahelper pins.
 - Implementation: Updated oldaplib from 0.7.21 to 1.2.14, refreshed the lock and Docker-exported runtime requirements. The Home playbook accepts release tag plus digest alongside migration pins.
