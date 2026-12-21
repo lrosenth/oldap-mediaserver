@@ -120,7 +120,7 @@ def build(bundle, image, version):
             run
             + [
                 "-c",
-                "import derivatives, mobile_upload_worker; "
+                "import derivatives, mobile_upload_worker, spz_preview, spz_validation; "
                 "from oldaplib.src.authentication import TokenCodec",
             ],
             check=True,

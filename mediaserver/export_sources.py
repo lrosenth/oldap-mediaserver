@@ -12,6 +12,7 @@ import hashlib
 import mimetypes
 import os
 import stat
+import zlib
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -20,7 +21,7 @@ from urllib.parse import urlsplit
 
 import jwt
 
-from media import GLB_MIME_TYPE, detect_heif_variant
+from media import GLB_MIME_TYPE, SPZ_MIME_TYPE, detect_heif_variant
 from storage import validate_asset_identifier
 
 
@@ -363,6 +364,17 @@ def _open_below_root(root: Path, relative: PurePosixPath) -> int:
 def _detect_mime_type(original_name: str, header: bytes) -> str:
     """Return a conservative MIME type from signatures, then filename hints."""
 
+    # A gzip wrapper alone is ambiguous. Inspect only the eight signature
+    # bytes of already validated SPZ originals from the bounded file prefix.
+    if original_name.casefold().endswith(".spz"):
+        if header.startswith(b"\x1f\x8b\x08\x00"):
+            try:
+                signature = zlib.decompressobj(31).decompress(header, 8)
+            except zlib.error:
+                signature = b""
+            if signature == b"NGSP\x03\x00\x00\x00":
+                return SPZ_MIME_TYPE
+        return "application/octet-stream"
     if heif_variant := detect_heif_variant(header):
         return heif_variant[0]
     signatures = (

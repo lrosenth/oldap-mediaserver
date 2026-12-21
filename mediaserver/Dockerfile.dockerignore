@@ -31,6 +31,8 @@
 !mediaserver/parser_sandbox.py
 !mediaserver/media.py
 !mediaserver/model_validation.py
+!mediaserver/spz_validation.py
+!mediaserver/spz_preview.py
 !mediaserver/validate_glb.cjs
 !mediaserver/package.json
 !mediaserver/package-lock.json

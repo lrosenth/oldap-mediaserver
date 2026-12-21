@@ -2,6 +2,8 @@
 
 The single-file `POST /upload` path validates a prepared GLB before preservation or OLDAP registration. Successful uploads return HTTP 200 after OLDAP registration. ZIP ingestion and mobile capture retain their existing policies.
 
+See [prepared SPZ uploads](spz-validation.md) for the independently gated Gaussian splat format.
+
 ## Contract
 
 Use a `.glb` filename with `model/gltf-binary`, an empty MIME hint or `application/octet-stream`. The optional `targetFormat` defaults to `GLB` (case-insensitive). The helper derives `model3d`, `dcmitype:Dataset`, `model/gltf-binary` and `http`. Multipart metadata cannot override calculated fields, including the asset path and checksum.

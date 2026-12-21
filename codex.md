@@ -1,8 +1,10 @@
 # oldap-mediaserver Codex Context
 
-- Production serves GLB via a [scoped AMD64 pin](docs/glb-validation.md#production-installation-2026-12-21) with the Home-tested filesystem and corrected Caddy asset origin matcher.
+- [Offline SPZ preparation](docs/spz-preparation.md) builds a pinned converter outside the service and produces private upload candidates. Keep PLY sources, SPZ files and provenance outside Git. The [SPZ v3 upload validator](docs/spz-validation.md) runs in an isolated worker. Enable SPZ_UPLOADS_ENABLED only after verifying compatible readers. SPZ posters, authorized HTTP delivery and original exports are verified on the disposable Fasnacht stack.
 
-- Home uses a directly loaded, digest-pinned AMD64 GLB candidate with range-aware Caddy headers. Preserve the [offline bundle and rollback selection](docs/glb-validation.md#home-installation-2026-12-21) until a published release supersedes it.
+- Production serves GLB and SPZ with SPZ uploads enabled on the helper. Preserve the [Production AMD64 pin and gate](docs/spz-validation.md#production-installation-2026-12-21) and the [Caddy asset matcher](docs/glb-validation.md#production-installation-2026-12-21).
+
+- Home serves GLB and SPZ with range-aware Caddy headers and SPZ uploads enabled. Preserve the [Home AMD64 bundle, gate and rollback selections](docs/spz-validation.md#home-installation-2026-12-21) until a published release supersedes them.
 
 - Single-file GLB uploads use separate constrained validation and preview processes. The model3d asset keeps a byte-identical web.glb, optional JPEG thumbnails and standard HTTP asset permissions. See [delivery and local test dependencies](docs/glb-validation.md).
 

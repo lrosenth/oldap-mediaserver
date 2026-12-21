@@ -1,3 +1,45 @@
+### Update 2026-12-21 23:45
+- Decisions: Rehearse write rollback while retaining SPZ readers in Production.
+- Implementation: Confirmed identical original and web bytes with uploads disabled. Coordinator verified private and public reads, browser and CORS. Re-enabled uploads, verified health, lock release, stable worker and proxy IDs and absence of the discarded asset directory.
+- Open: None for this media deployment.
+- Risks/Assumptions: Preserve the production pin and latest gate-off snapshot in docs/spz-validation.md.
+
+### Update 2026-12-21 23:40
+- Decisions: Layer the six Home-tested SPZ sources onto the pinned Production GLB image and enable uploads separately.
+- Implementation: Published and verified the AMD64 digest, native synthetic poster, four-service drain under both locks, gate-off health, helper-only activation and rollback plan. SIPI and Caddy IDs unchanged. Pytest 606 passed, 20 skipped. Black and Poetry passed.
+- Open: Public fixture verification and cleanup by the release coordinator.
+- Risks/Assumptions: Preserve SPZ readers on write rollback. See docs/spz-validation.md for snapshots.
+
+### Update 2026-12-21 23:28
+- Decisions: Exercise Home write rollback with an existing synthetic SPZ.
+- Implementation: Disabled helper SPZ uploads, verified continued reads with the release coordinator and restored the enabled gate. HTTPS health and recovery lock release verified.
+- Open: Web activation and fixture cleanup by the coordinator.
+- Risks/Assumptions: No proxy or worker changes. Rehearsal backups recorded in docs/spz-validation.md.
+
+### Update 2026-12-21 23:27
+- Decisions: Apply a Home-only AMD64 SPZ layer to the accepted GLB image. Preserve the existing proxy and SIPI.
+- Implementation: Verified native validation and preview, replaced four images under recovery coordination and enabled the helper gate separately after a 403 closed-gate check. HTTPS health, preflight and rollback plan passed. 606 tests and 4 subtests passed, 20 skipped. Focused Black, Poetry and diff checks passed.
+- Open: Frontend acceptance and synthetic asset lifecycle documented by the coordinating Home release.
+- Risks/Assumptions: Retain the controller image archive and both Compose backups. Production unchanged. See docs/spz-validation.md.
+
+### Update 2026-12-21 23:02
+- Decisions: Project validated SPZ centres offline. Apply identical authorization to posters, web model and original. Keep uploads off by default.
+- Implementation: Added isolated poster generation, explicit model MIME handling, bounded SPZ export detection and image packaging. 606 host tests and four subtests passed, 20 skipped. 187 isolated ARM64 container tests passed. Piccolo C and synthetic Jena lifecycles passed.
+- Open: Viewer integration and rollout remain separate.
+- Risks/Assumptions: Posters approximate colour and depth. Previously issued grants remain usable until expiry. No deployment.
+
+### Update 2026-12-21 22:53
+- Decisions: Step 11 adds prepared SPZ v3 to single-file model3d uploads behind SPZ_UPLOADS_ENABLED, off by default. No deployment.
+- Implementation: Added bounded offline validation, server-owned metadata, unchanged original and web.spz, image packaging and regression tests. Piccolo C passed direct and staged uploads with fixture registration. 591 host tests and four subtests passed, 20 skipped. 157 isolated ARM64 container tests passed. See docs/spz-validation.md.
+- Open: Step 12 posters, delivery, exports and disposable real OLDAP lifecycle.
+- Risks/Assumptions: A simulated registration cannot establish distributed commit semantics. Linux production sandbox limits differ from macOS development checks.
+
+### Update 2026-12-21 22:45
+- Decisions: Preserve the native coordinate frame and SH3 using pinned SPZ v2.1.0 for Step 10. No service or deployment changes.
+- Implementation: Added scripts/prepare_spz.py, synthetic regression tests and docs/spz-preparation.md. Both Piccolos and the clown matched their reviewed SPZ bytes twice. Private source hashes verified. 521 tests and 4 subtests passed, 20 skipped. Black and Poetry checks passed with existing Poetry deprecations.
+- Open: Step 11 upload validation and preservation. Populate private asset IDs only after successful upload.
+- Risks/Assumptions: Quantization clips some scales and colours. Capture scale is unverified. Only the two documented PLY headers are supported.
+
 ### Update 2026-12-21 01:30
 - Decisions: Promote the exact Home AMD64 filesystem with production version metadata under an independent registry digest. Keep latest unchanged.
 - Implementation: Verified four image changes only, drained under both API locks and activated 6de25ba703f7. Validated and reloaded asset CORS and range headers. HTTPS health and positive/negative preflight passed. SIPI and Caddy retained IDs. Host checks passed with 478 tests, 20 skipped and four subtests.

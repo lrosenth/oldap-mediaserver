@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gzip
 import hashlib
 import importlib
 import sys
@@ -239,14 +240,19 @@ def test_internal_route_rejects_invalid_json_without_exposing_details(
     assert response.get_json() == {"message": "Invalid export source request."}
 
 
-def test_glb_export_identifies_original_independently_of_host_mime(
-    tmp_path, monkeypatch
+@pytest.mark.parametrize(
+    "suffix,expected", [("GLB", "model/gltf-binary"), ("SPZ", "model/x.oldap.spz")]
+)
+def test_model_export_identifies_original_independently_of_host_mime(
+    tmp_path, monkeypatch, suffix, expected
 ):
     """Resolve the actual named source and hash its bytes, never the web derivative."""
     from test_model_validation import textured_glb
 
-    content = textured_glb()
-    name = "Instrument 01.GLB"
+    from test_spz_validation import spz_bytes
+
+    content = textured_glb() if suffix == "GLB" else spz_bytes()
+    name = f"Instrument 01.{suffix}"
     path = tmp_path / "museum/model3d/asset-one/original" / name
     path.parent.mkdir(parents=True)
     path.write_bytes(content)
@@ -258,7 +264,29 @@ def test_glb_export_identifies_original_independently_of_host_mime(
     )
     (source,) = resolve_export_sources(tmp_path, references)
     assert source.original_name == name
-    assert source.original_mime_type == "model/gltf-binary"
+    assert source.original_mime_type == expected
     assert source.sha256 == hashlib.sha256(content).hexdigest()
     assert source.size_bytes == len(content)
     assert source.storage_path == path.relative_to(tmp_path).as_posix()
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        gzip.compress(b"ordinary gzip"),
+        gzip.compress(b"NGSP\x02\x00\x00\x00"),
+        b"\x1f\x8b\x08\x00" + bytes(6) + b"\xff",
+        b"plain",
+    ],
+)
+def test_spz_export_requires_versioned_signature(tmp_path, data):
+    """A filename alone must never assign the project-specific model MIME."""
+    name = "wrong.spz"
+    path = tmp_path / "museum/model3d/asset-one/original" / name
+    path.parent.mkdir(parents=True)
+    path.write_bytes(data)
+    refs = parse_export_source_request(
+        _payload(originalName=name, storagePathCandidate="museum/model3d")
+    )
+    (source,) = resolve_export_sources(tmp_path, refs)
+    assert source.original_mime_type == "application/octet-stream"

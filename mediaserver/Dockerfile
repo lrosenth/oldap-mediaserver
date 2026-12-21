@@ -129,6 +129,8 @@ COPY mediaserver/ingest_worker.py /app/ingest_worker.py
 COPY mediaserver/parser_sandbox.py /app/parser_sandbox.py
 COPY mediaserver/media.py /app/media.py
 COPY mediaserver/model_validation.py /app/model_validation.py
+COPY mediaserver/spz_validation.py /app/spz_validation.py
+COPY mediaserver/spz_preview.py /app/spz_preview.py
 COPY mediaserver/model_preview.py /app/model_preview.py
 COPY mediaserver/render_glb.cjs /app/render_glb.cjs
 COPY mediaserver/validate_glb.cjs /app/validate_glb.cjs

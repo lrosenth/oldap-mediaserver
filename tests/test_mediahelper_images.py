@@ -140,6 +140,8 @@ def test_snapshot_excludes_local_secrets_and_media_dump(tmp_path):
     assert "mediaserver/mobile_upload_worker.py" in files
     assert {
         "mediaserver/model_validation.py",
+        "mediaserver/spz_validation.py",
+        "mediaserver/spz_preview.py",
         "mediaserver/validate_glb.cjs",
         "mediaserver/model_preview.py",
         "mediaserver/render_glb.cjs",

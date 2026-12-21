@@ -34,6 +34,7 @@ from image_normalization import (
 )
 
 from model_preview import ModelPreviewError, render_model_preview
+from spz_preview import render_spz_preview
 
 from media import (
     InvalidPdfError,
@@ -76,6 +77,7 @@ class DerivativeProcessor:
         self.vips_loader: Callable[..., object] | None = None
         self.pdf_renderer = convert_from_path
         self.model_renderer = render_model_preview
+        self.spz_renderer = render_spz_preview
 
     def generate(
         self,
@@ -116,15 +118,24 @@ class DerivativeProcessor:
             return DerivativeResult(primary=primary)
 
         if media_type is MediaType.MODEL3D:
-            # The upload gate has already validated this self-contained GLB.
-            # Preserve its exact bytes and allow a missing preview only when
-            # the isolated renderer fails. Storage failures must abort upload.
-            primary = derived_directory / "web.glb"
+            # Only the single-file upload path validates these encodings.
+            # Copy verified bytes directly and never send splats to the mesh renderer.
+            if classification.target_format not in {"glb", "spz"}:
+                raise ValueError("Unsupported 3D derivative format.")
+            primary = derived_directory / f"web.{classification.target_format}"
             shutil.copyfile(source, primary)
+            renderer = (
+                self.spz_renderer
+                if classification.target_format == "spz"
+                else self.model_renderer
+            )
             try:
-                preview = self.model_renderer(source)
+                preview = renderer(source)
             except ModelPreviewError:
-                self.logger.warning("GLB preview unavailable, using icon fallback")
+                self.logger.warning(
+                    "%s preview unavailable, using icon fallback",
+                    classification.target_format.upper(),
+                )
                 return DerivativeResult(primary=primary)
             thumbnails = self._thumbnail_paths(derived_directory)
             with preview:

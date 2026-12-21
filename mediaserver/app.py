@@ -24,6 +24,7 @@ from oldap_client import OldapApiError, OldapClient
 from config import MediahelperSettings, ZipImportLimits
 from derivatives import DerivativeProcessor
 from image_normalization import InvalidImageError
+from spz_validation import MAX_SPZ_BYTES, validate_spz
 from model_validation import (
     MAX_GLB_BYTES,
     ModelValidationError,
@@ -31,7 +32,7 @@ from model_validation import (
     validate_glb,
 )
 from media import (
-    GLB_MIME_TYPE,
+    MODEL_MIME_TYPES,
     InvalidHeifError,
     InvalidPdfError,
     HEIF_EXTENSION_MIME_TYPES,
@@ -635,7 +636,7 @@ def create_app() -> Flask:
         Authorize + resolve an opaque asset URL to an internal on-disk path.
 
         Intended for Caddy `auth_request`. On success returns 204 with:
-          - X-OLDAP-Internal-Path: absolute file path (URI-escaped for GLB)
+          - X-OLDAP-Internal-Path: absolute file path (URI-escaped for 3D models)
           - X-OLDAP-Content-Type: best-effort MIME type
           - X-OLDAP-Content-Disposition: inline; filename="..."
 
@@ -772,18 +773,20 @@ def create_app() -> Flask:
         if not internal.exists() or not internal.is_file():
             abort(404, description="Asset file not found")
 
-        # Not all host MIME databases know GLB. Use the resolved file so the
-        # JPEG previews keep their own MIME even on a model capability.
-        if internal.suffix.casefold() == ".glb":
-            mime = GLB_MIME_TYPE
-        else:
-            mime = mimetypes.guess_type(str(internal))[0] or "application/octet-stream"
+        # Use the resolved file so JPEG previews retain their own type and
+        # prepared model responses do not depend on the host MIME database.
+        model_mime = MODEL_MIME_TYPES.get(internal.suffix.casefold()[1:])
+        mime = (
+            model_mime
+            or mimetypes.guess_type(str(internal))[0]
+            or "application/octet-stream"
+        )
 
         resp = app.response_class(status=204)
         disposition = "attachment" if request.args.get("download") == "1" else "inline"
         internal_path = str(internal)
         content_disposition = content_disposition_header(disposition, filename)
-        if mime == GLB_MIME_TYPE:
+        if model_mime:
             # Escape URI delimiters in original names for Caddy rewrites.
             internal_path = quote(internal_path)
             if not filename.isascii():
@@ -1039,22 +1042,40 @@ def create_app() -> Flask:
         media_type = classification.media_type
 
         original_name = Path(upload_file.filename).name
+        is_spz = classification.target_format == "spz"
+        if is_spz:
+            # This gate affects new single-file writes only, never asset reads.
+            if os.environ.get("SPZ_UPLOADS_ENABLED", "").strip().lower() != "true":
+                return jsonify({"message": "SPZ uploads are disabled."}), 403
+            if (
+                len(request.form.getlist("targetFormat")) != 1
+                or sum(1 for _ in request.files.items(multi=True)) != 1
+            ):
+                return (
+                    jsonify({"message": "Expected one SPZ file and one targetFormat."}),
+                    400,
+                )
         if media_type is MediaType.MODEL3D:
+            model_label = classification.target_format.upper()
             # Browsers may supply a Windows or POSIX path. Use the same basename
             # for storage, OLDAP lookup, downloads and original export.
             original_name = Path(upload_file.filename.replace("\\", "/")).name
             if (
-                Path(original_name).suffix.casefold() != ".glb"
+                Path(original_name).suffix.casefold()
+                != f".{classification.target_format}"
                 or len(original_name.encode("utf-8")) > 255
                 or not original_name.isprintable()
             ):
-                return jsonify({"message": "Invalid GLB filename."}), 400
+                return jsonify({"message": f"Invalid {model_label} filename."}), 400
             # Werkzeug has already spooled this part. Bound the second copy and
             # the parser workload by actual bytes, not the client Content-Length.
             size = upload_file.stream.seek(0, os.SEEK_END)
             upload_file.stream.seek(0)
-            if size > MAX_GLB_BYTES:
-                return jsonify({"message": "GLB file exceeds the size limit."}), 413
+            if size > (MAX_SPZ_BYTES if is_spz else MAX_GLB_BYTES):
+                return (
+                    jsonify({"message": f"{model_label} file exceeds the size limit."}),
+                    413,
+                )
             if staging_target is not None and size > quota_bytes:
                 return (
                     jsonify(
@@ -1123,7 +1144,13 @@ def create_app() -> Flask:
                         and media_type is not MediaType.MODEL3D
                     ):
                         raise ModelValidationError("GLB content requires a GLB upload.")
-                    if media_type is MediaType.MODEL3D:
+                    # No other single-file route accepts a gzip stream. In
+                    # particular, a PDF marker in compressed data is not a PDF.
+                    if header.startswith(b"\x1f\x8b") and not is_spz:
+                        raise ModelValidationError("Unexpected gzip content.")
+                    if is_spz:
+                        validate_spz(tmp_path)
+                    elif media_type is MediaType.MODEL3D:
                         validate_glb(tmp_path)
 
                     heif_variant = detect_heif_variant(header)
@@ -1192,7 +1219,10 @@ def create_app() -> Flask:
                         )
                 except ModelValidationUnavailable:
                     shutil.rmtree(asset_root, ignore_errors=True)
-                    return jsonify({"message": "GLB validation unavailable."}), 503
+                    return (
+                        jsonify({"message": f"{model_label} validation unavailable."}),
+                        503,
+                    )
                 except (
                     InvalidPdfError,
                     InvalidImageError,
@@ -1269,7 +1299,7 @@ def create_app() -> Flask:
             if roles:
                 resource_data["attachedToRole"] = roles
             # Clients may repeat calculated fields, but cannot relabel e.g. a
-            # PDF as a validated GLB. Exclude both OLDAP property spellings.
+            # PDF as a validated model. Exclude both OLDAP property spellings.
             managed = set(resource_data)
             if media_type is MediaType.MODEL3D:
                 # A local model and its optional preview share the same ACL.
@@ -1335,6 +1365,8 @@ def create_app() -> Flask:
                 response = client.create_resource(
                     resource=resource_class, resource_data=resource_data
                 )
+            if not isinstance(response, dict) or not response.get("iri"):
+                raise RuntimeError("Missing OLDAP registration IRI.")
         except OldapApiError as exc:
             shutil.rmtree(asset_root, ignore_errors=True)
             operation = "update" if existing_resource_iri else "create"

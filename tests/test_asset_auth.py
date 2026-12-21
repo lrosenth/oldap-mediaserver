@@ -360,22 +360,26 @@ def test_missing_capability_grant_or_identity_is_denied(
 @pytest.mark.parametrize(
     "variant,filename,query",
     [
-        ("", "web.glb", {}),
-        ("/original", "Instrument 01.GLB", {"download": "1"}),
+        ("", "web.{suffix}", {}),
+        ("/original", "Instrument 01.{ext}", {"download": "1"}),
         ("/derived", "thumb128.jpg", {"derivative": "thumb128.jpg"}),
         ("", "thumb256.jpg", {"derivative": "thumb256.jpg"}),
     ],
 )
-def test_glb_asset_variants_share_authorization(
-    media_app, monkeypatch, variant, filename, query
+@pytest.mark.parametrize(
+    "suffix,model_mime", [("glb", "model/gltf-binary"), ("spz", "model/x.oldap.spz")]
+)
+def test_model_asset_variants_share_authorization(
+    media_app, monkeypatch, variant, filename, query, suffix, model_mime
 ):
     """Model, preview and original must all respect the same asset permission."""
     module, client, root = media_app
+    filename = filename.format(suffix=suffix, ext=suffix.upper())
     fields = {
         "path": "museum/model3d",
         "protocol": "http",
-        "derivativeName": "web.glb",
-        "originalName": "Instrument 01.GLB",
+        "derivativeName": f"web.{suffix}",
+        "originalName": f"Instrument 01.{suffix.upper()}",
     }
     asset = root / fields["path"] / "model"
     path = asset / ("original" if variant == "/original" else "derived") / filename
@@ -398,7 +402,7 @@ def test_glb_asset_variants_share_authorization(
     if filename.endswith(".jpg"):
         mime = "image/jpeg"
     else:
-        mime = "model/gltf-binary"
+        mime = model_mime
         monkeypatch.setattr(module.mimetypes, "guess_type", lambda *_: (None, None))
 
     assert client.get(url, query_string=query).status_code == 404
@@ -406,7 +410,14 @@ def test_glb_asset_variants_share_authorization(
         url, query_string={**query, "token": _asset_token("model", **fields)}
     )
     public = {**{f"shared:{key}": value for key, value in fields.items()}, "permval": 1}
-    anonymous = client.get(url, query_string=query)
+    anonymous = client.get(
+        url, query_string=query, headers={"Origin": "https://public.example"}
+    )
+    assert anonymous.headers["X-OLDAP-Cors-Allow-Origin"] == "https://public.example"
+    unrelated = client.get(
+        url, query_string=query, headers={"Origin": "https://public.example.invalid"}
+    )
+    assert "X-OLDAP-Cors-Allow-Origin" not in unrelated.headers
     for response in (signed, anonymous):
         assert response.status_code == 204
         assert response.headers["X-OLDAP-Internal-Path"] == quote(str(path.resolve()))
@@ -423,10 +434,11 @@ def test_glb_asset_variants_share_authorization(
     assert wrong.status_code == 403
 
 
-def test_glb_original_unicode_roundtrip(media_app):
+@pytest.mark.parametrize("suffix", ["glb", "spz"])
+def test_model_original_unicode_roundtrip(media_app, suffix):
     """Caddy receives a path URI and an ASCII download header for the original name."""
     _, client, root = media_app
-    name = "Flöte #1? 20%.glb"
+    name = f"Flöte #1? 20%.{suffix}"
     original = root / "models" / "asset" / "original" / name
     original.parent.mkdir(parents=True)
     original.write_bytes(b"model")
@@ -438,4 +450,31 @@ def test_glb_original_unicode_roundtrip(media_app):
     assert response.headers["X-OLDAP-Internal-Path"] == quote(str(original.resolve()))
     header = response.headers["X-OLDAP-Content-Disposition"]
     assert header.isascii()
-    assert header.endswith("filename*=UTF-8''Fl%C3%B6te%20%231%3F%2020%25.glb")
+    assert header.endswith(f"filename*=UTF-8''Fl%C3%B6te%20%231%3F%2020%25.{suffix}")
+
+
+@pytest.mark.parametrize("variant", ["/original", "/derived"])
+def test_spz_upload_switch_does_not_control_authorized_reads(
+    media_app, monkeypatch, variant
+):
+    """Closing the upload gate leaves existing model grant checks unchanged."""
+    _, client, root = media_app
+    monkeypatch.setenv("SPZ_UPLOADS_ENABLED", "false")
+    fields = dict(
+        path="museum/model3d",
+        protocol="http",
+        originalName="Piccolo.spz",
+        derivativeName="web.spz",
+    )
+    name = fields["originalName" if variant == "/original" else "derivativeName"]
+    source = root / fields["path"] / "piccolo" / variant[1:] / name
+    source.parent.mkdir(parents=True)
+    source.write_bytes(b"fixture")
+    url = "/auth/asset/piccolo" + variant
+    for asset, status in [("piccolo", 204), ("other", 403)]:
+        response = client.get(
+            url, query_string={"token": _asset_token(asset, **fields)}
+        )
+        assert response.status_code == status
+        if status == 204:
+            assert response.headers["X-OLDAP-Internal-Path"] == str(source.resolve())

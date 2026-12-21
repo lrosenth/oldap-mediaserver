@@ -22,6 +22,8 @@ from typing import Any, Callable
 
 PDF_MIME_TYPE = "application/pdf"
 GLB_MIME_TYPE = "model/gltf-binary"
+SPZ_MIME_TYPE = "model/x.oldap.spz"
+MODEL_MIME_TYPES = {"glb": GLB_MIME_TYPE, "spz": SPZ_MIME_TYPE}
 HEIF_EXTENSION_MIME_TYPES = {
     ".heic": "image/heic",
     ".heif": "image/heif",
@@ -100,8 +102,8 @@ def detect_upload_media_type(
     """Classify a legacy upload from declared MIME and filename hints."""
 
     declared = (declared_mime_type or "").lower()
-    # Route GLB claims explicitly even when the OS has no glTF MIME table.
-    if Path(filename or "").suffix.casefold() == ".glb":
+    # Route model claims even when the OS has no corresponding MIME table.
+    if Path(filename or "").suffix.casefold()[1:] in MODEL_MIME_TYPES:
         return MediaType.MODEL3D
     detected = _media_type_from_mime(declared)
     if detected is not MediaType.OTHER:
@@ -230,7 +232,7 @@ def _media_type_from_mime(mime_type: str) -> MediaType:
         return MediaType.AUDIO
     if mime_type.startswith("video/"):
         return MediaType.VIDEO
-    if mime_type == GLB_MIME_TYPE:
+    if mime_type in MODEL_MIME_TYPES.values():
         return MediaType.MODEL3D
     if mime_type == PDF_MIME_TYPE:
         return MediaType.DOCUMENT
@@ -246,7 +248,7 @@ def validate_target_format(media_type: MediaType, raw: str | None) -> str:
         MediaType.VIDEO: ({"mp4"}, "mp4"),
         MediaType.AUDIO: ({"m4a", "mp3"}, "mp3"),
         MediaType.DOCUMENT: ({"pdf"}, "pdf"),
-        MediaType.MODEL3D: ({"glb"}, "glb"),
+        MediaType.MODEL3D: (set(MODEL_MIME_TYPES), "glb"),
     }
     try:
         allowed, default = allowed_and_default[media_type]
@@ -272,16 +274,21 @@ def classify_upload(
     target_format = validate_target_format(media_type, requested_target_format)
     declared = (declared_mime_type or "").lower()
     if media_type is MediaType.MODEL3D:
-        if Path(filename).suffix.casefold() != ".glb" or declared not in {
+        # A target selects an existing encoding. Never convert between models
+        # or infer SPZ from a generic MIME hint.
+        mime = MODEL_MIME_TYPES[target_format]
+        if Path(filename).suffix.casefold() != f".{target_format}" or declared not in {
             "",
             "application/octet-stream",
-            GLB_MIME_TYPE,
+            mime,
         }:
-            raise ValueError("Expected a .glb file with a compatible GLB MIME type.")
+            raise ValueError(
+                f"Expected a .{target_format} file with a compatible {target_format.upper()} MIME type."
+            )
         return UploadClassification(
             media_type=media_type,
             target_format=target_format,
-            original_mime_type=GLB_MIME_TYPE,
+            original_mime_type=mime,
             dcterms_type="dcmitype:Dataset",
             protocol="http",
         )
