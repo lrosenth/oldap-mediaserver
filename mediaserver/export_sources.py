@@ -20,7 +20,7 @@ from urllib.parse import urlsplit
 
 import jwt
 
-from media import detect_heif_variant
+from media import GLB_MIME_TYPE, detect_heif_variant
 from storage import validate_asset_identifier
 
 
@@ -366,6 +366,7 @@ def _detect_mime_type(original_name: str, header: bytes) -> str:
     if heif_variant := detect_heif_variant(header):
         return heif_variant[0]
     signatures = (
+        (header.startswith(b"glTF\x02\x00\x00\x00"), GLB_MIME_TYPE),
         (header.startswith(b"\xff\xd8\xff"), "image/jpeg"),
         (header.startswith(b"\x89PNG\r\n\x1a\n"), "image/png"),
         (header.startswith((b"II*\x00", b"MM\x00*")), "image/tiff"),

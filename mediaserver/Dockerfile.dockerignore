@@ -30,6 +30,10 @@
 !mediaserver/ingest_worker.py
 !mediaserver/parser_sandbox.py
 !mediaserver/media.py
+!mediaserver/model_validation.py
+!mediaserver/validate_glb.cjs
+!mediaserver/package.json
+!mediaserver/package-lock.json
 !mediaserver/mobile_media_assets.py
 !mediaserver/mobile_media_commit.py
 !mediaserver/mobile_media_lifecycle.py
@@ -47,3 +51,6 @@
 
 !mediaserver/grok/
 !mediaserver/grok/fetch_sources.py
+
+!mediaserver/model_preview.py
+!mediaserver/render_glb.cjs

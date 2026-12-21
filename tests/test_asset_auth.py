@@ -4,6 +4,7 @@ import importlib
 import sys
 import types
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 from oldaplib.src.authentication import TokenCodec, TokenSettings
@@ -172,6 +173,24 @@ def test_original_without_download_stays_inline(media_app):
     )
 
 
+@pytest.mark.parametrize("config", ["Caddyfile", "ansible/templates/Caddyfile.j2"])
+def test_asset_range_headers_match_local_and_deployed_caddy(config):
+    """Caddy must expose range metadata only when the helper approves the origin."""
+    content = (Path(__file__).resolve().parents[1] / config).read_text()
+    # A plain header presence check also matches Caddy 2.8's placeholder when
+    # forward_auth omits the origin. Keep the explicit helper wildcard supported.
+    assert (
+        "@asset_cors header_regexp X-Oldap-Cors-Allow-Origin ^(https?://[^[:space:]/]+|[*])$"
+        in content
+    )
+    block = content.split("header @asset_cors {", 1)[1].split("rewrite *", 1)[0]
+    assert 'Access-Control-Allow-Headers "Authorization, Content-Type, Range"' in block
+    assert (
+        'Access-Control-Expose-Headers "Content-Disposition, Accept-Ranges, Content-Range"'
+        in block
+    )
+
+
 def test_auth_asset_preflight_uses_configured_cors_origins(media_app):
     """CORS preflight succeeds only with headers for configured browser origins."""
     _, client, _ = media_app
@@ -181,6 +200,7 @@ def test_auth_asset_preflight_uses_configured_cors_origins(media_app):
         headers={
             "Origin": "http://localhost:5173",
             "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": "Range",
         },
     )
     denied = client.options(
@@ -194,6 +214,8 @@ def test_auth_asset_preflight_uses_configured_cors_origins(media_app):
     assert allowed.status_code == 200
     assert allowed.headers["Access-Control-Allow-Origin"] == "http://localhost:5173"
     assert "GET" in allowed.headers["Access-Control-Allow-Methods"]
+    assert "HEAD" in allowed.headers["Access-Control-Allow-Methods"]
+    assert "Range" in allowed.headers["Access-Control-Allow-Headers"]
     assert "Access-Control-Allow-Origin" not in denied.headers
 
 
@@ -333,3 +355,87 @@ def test_missing_capability_grant_or_identity_is_denied(
         ).status_code
         == 403
     )
+
+
+@pytest.mark.parametrize(
+    "variant,filename,query",
+    [
+        ("", "web.glb", {}),
+        ("/original", "Instrument 01.GLB", {"download": "1"}),
+        ("/derived", "thumb128.jpg", {"derivative": "thumb128.jpg"}),
+        ("", "thumb256.jpg", {"derivative": "thumb256.jpg"}),
+    ],
+)
+def test_glb_asset_variants_share_authorization(
+    media_app, monkeypatch, variant, filename, query
+):
+    """Model, preview and original must all respect the same asset permission."""
+    module, client, root = media_app
+    fields = {
+        "path": "museum/model3d",
+        "protocol": "http",
+        "derivativeName": "web.glb",
+        "originalName": "Instrument 01.GLB",
+    }
+    asset = root / fields["path"] / "model"
+    path = asset / ("original" if variant == "/original" else "derived") / filename
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"asset")
+    url = "/auth/asset/model" + variant
+    public = None
+
+    def lookup(asset_id):
+        assert asset_id == "model"
+        return public
+
+    monkeypatch.setattr(
+        module,
+        "OldapClient",
+        lambda **kwargs: types.SimpleNamespace(
+            get_mediaobject_by_assetid_unknown=lookup
+        ),
+    )
+    if filename.endswith(".jpg"):
+        mime = "image/jpeg"
+    else:
+        mime = "model/gltf-binary"
+        monkeypatch.setattr(module.mimetypes, "guess_type", lambda *_: (None, None))
+
+    assert client.get(url, query_string=query).status_code == 404
+    signed = client.head(
+        url, query_string={**query, "token": _asset_token("model", **fields)}
+    )
+    public = {**{f"shared:{key}": value for key, value in fields.items()}, "permval": 1}
+    anonymous = client.get(url, query_string=query)
+    for response in (signed, anonymous):
+        assert response.status_code == 204
+        assert response.headers["X-OLDAP-Internal-Path"] == quote(str(path.resolve()))
+        assert response.headers["X-OLDAP-Content-Type"] == mime
+        disposition = "attachment" if variant == "/original" else "inline"
+        assert (
+            response.headers["X-OLDAP-Content-Disposition"]
+            == f'{disposition}; filename="{filename}"'
+        )
+
+    wrong = client.get(
+        url, query_string={**query, "token": _asset_token("other", **fields)}
+    )
+    assert wrong.status_code == 403
+
+
+def test_glb_original_unicode_roundtrip(media_app):
+    """Caddy receives a path URI and an ASCII download header for the original name."""
+    _, client, root = media_app
+    name = "Flöte #1? 20%.glb"
+    original = root / "models" / "asset" / "original" / name
+    original.parent.mkdir(parents=True)
+    original.write_bytes(b"model")
+    token = _asset_token("asset", protocol="http", path="models", originalName=name)
+    response = client.get(
+        "/auth/asset/asset/original", query_string={"download": "1", "token": token}
+    )
+    assert response.status_code == 204
+    assert response.headers["X-OLDAP-Internal-Path"] == quote(str(original.resolve()))
+    header = response.headers["X-OLDAP-Content-Disposition"]
+    assert header.isascii()
+    assert header.endswith("filename*=UTF-8''Fl%C3%B6te%20%231%3F%2020%25.glb")

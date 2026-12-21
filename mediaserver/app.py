@@ -24,7 +24,14 @@ from oldap_client import OldapApiError, OldapClient
 from config import MediahelperSettings, ZipImportLimits
 from derivatives import DerivativeProcessor
 from image_normalization import InvalidImageError
+from model_validation import (
+    MAX_GLB_BYTES,
+    ModelValidationError,
+    ModelValidationUnavailable,
+    validate_glb,
+)
 from media import (
+    GLB_MIME_TYPE,
     InvalidHeifError,
     InvalidPdfError,
     HEIF_EXTENSION_MIME_TYPES,
@@ -189,6 +196,17 @@ def create_app() -> Flask:
     app = Flask(__name__)
 
     cors_origins = list(SETTINGS.cors_origins)
+    allowed_headers = [
+        "Authorization",
+        "Content-Type",
+        "Idempotency-Key",
+        "Upload-Length",
+        "Upload-Offset",
+        "X-App-Version",
+        "X-Device-Id",
+        "X-Platform",
+        "X-Upload-Request-Id",
+    ]
 
     CORS(
         app,
@@ -201,6 +219,7 @@ def create_app() -> Flask:
             },
             r"/auth/asset/*": {
                 "origins": cors_origins,
+                "allow_headers": [*allowed_headers, "Range"],
                 "methods": ["GET", "HEAD", "OPTIONS"],
             },
             r"/health": {"origins": cors_origins},
@@ -218,17 +237,7 @@ def create_app() -> Flask:
             },
         },
         methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=[
-            "Authorization",
-            "Content-Type",
-            "Idempotency-Key",
-            "Upload-Length",
-            "Upload-Offset",
-            "X-App-Version",
-            "X-Device-Id",
-            "X-Platform",
-            "X-Upload-Request-Id",
-        ],
+        allow_headers=allowed_headers,
         expose_headers=[
             "Content-Disposition",
             "Location",
@@ -626,7 +635,7 @@ def create_app() -> Flask:
         Authorize + resolve an opaque asset URL to an internal on-disk path.
 
         Intended for Caddy `auth_request`. On success returns 204 with:
-          - X-OLDAP-Internal-Path: absolute path to the file on disk
+          - X-OLDAP-Internal-Path: absolute file path (URI-escaped for GLB)
           - X-OLDAP-Content-Type: best-effort MIME type
           - X-OLDAP-Content-Disposition: inline; filename="..."
 
@@ -763,16 +772,29 @@ def create_app() -> Flask:
         if not internal.exists() or not internal.is_file():
             abort(404, description="Asset file not found")
 
-        mime, _ = mimetypes.guess_type(str(internal))
-        mime = mime or "application/octet-stream"
+        # Not all host MIME databases know GLB. Use the resolved file so the
+        # JPEG previews keep their own MIME even on a model capability.
+        if internal.suffix.casefold() == ".glb":
+            mime = GLB_MIME_TYPE
+        else:
+            mime = mimetypes.guess_type(str(internal))[0] or "application/octet-stream"
 
         resp = app.response_class(status=204)
-        resp.headers["X-OLDAP-Internal-Path"] = str(internal)
-        resp.headers["X-OLDAP-Content-Type"] = mime
         disposition = "attachment" if request.args.get("download") == "1" else "inline"
-        resp.headers["X-OLDAP-Content-Disposition"] = content_disposition_header(
-            disposition, filename
-        )
+        internal_path = str(internal)
+        content_disposition = content_disposition_header(disposition, filename)
+        if mime == GLB_MIME_TYPE:
+            # Escape URI delimiters in original names for Caddy rewrites.
+            internal_path = quote(internal_path)
+            if not filename.isascii():
+                # WSGI headers cannot carry arbitrary Unicode. Preserve the
+                # name using RFC 6266 with an ASCII fallback.
+                fallback = "".join(c if c.isascii() else "_" for c in filename)
+                content_disposition = content_disposition_header(disposition, fallback)
+                content_disposition += f"; filename*=UTF-8''{quote(filename, safe='')}"
+        resp.headers["X-OLDAP-Internal-Path"] = internal_path
+        resp.headers["X-OLDAP-Content-Type"] = mime
+        resp.headers["X-OLDAP-Content-Disposition"] = content_disposition
         if cors_origin := allowed_cors_origin():
             resp.headers["X-OLDAP-Cors-Allow-Origin"] = cors_origin
         return resp
@@ -1016,6 +1038,31 @@ def create_app() -> Flask:
             return jsonify({"message": str(exc)}), 400
         media_type = classification.media_type
 
+        original_name = Path(upload_file.filename).name
+        if media_type is MediaType.MODEL3D:
+            # Browsers may supply a Windows or POSIX path. Use the same basename
+            # for storage, OLDAP lookup, downloads and original export.
+            original_name = Path(upload_file.filename.replace("\\", "/")).name
+            if (
+                Path(original_name).suffix.casefold() != ".glb"
+                or len(original_name.encode("utf-8")) > 255
+                or not original_name.isprintable()
+            ):
+                return jsonify({"message": "Invalid GLB filename."}), 400
+            # Werkzeug has already spooled this part. Bound the second copy and
+            # the parser workload by actual bytes, not the client Content-Length.
+            size = upload_file.stream.seek(0, os.SEEK_END)
+            upload_file.stream.seek(0)
+            if size > MAX_GLB_BYTES:
+                return jsonify({"message": "GLB file exceeds the size limit."}), 413
+            if staging_target is not None and size > quota_bytes:
+                return (
+                    jsonify(
+                        {"message": "The uploaded file exceeds the StagingArea quota."}
+                    ),
+                    413,
+                )
+
         # Identifier to be used for IIIF
         identifier = request.form.get("identifier")
         if not identifier:
@@ -1057,12 +1104,6 @@ def create_app() -> Flask:
         # Keep original extension for tmp and store original as received
         orig_ext = Path(upload_file.filename).suffix or ".dat"
 
-        # Store original file (as received), sanitized for filename
-        original_name = (
-            Path(upload_file.filename).name
-            if upload_file.filename
-            else f"{identifier}{orig_ext}"
-        )
         original_path = original_dir / original_name
 
         try:
@@ -1076,7 +1117,16 @@ def create_app() -> Flask:
                 try:
                     upload_file.save(tmp_path)
                     with tmp_path.open("rb") as source_handle:
-                        heif_variant = detect_heif_variant(source_handle.read(4096))
+                        header = source_handle.read(4096)
+                    if (
+                        header.startswith(b"glTF")
+                        and media_type is not MediaType.MODEL3D
+                    ):
+                        raise ModelValidationError("GLB content requires a GLB upload.")
+                    if media_type is MediaType.MODEL3D:
+                        validate_glb(tmp_path)
+
+                    heif_variant = detect_heif_variant(header)
                     heif_claimed = Path(
                         upload_file.filename
                     ).suffix.casefold() in HEIF_EXTENSION_MIME_TYPES or upload_file.mimetype.lower() in {
@@ -1140,10 +1190,15 @@ def create_app() -> Flask:
                             ),
                             413,
                         )
-                except (InvalidPdfError, InvalidImageError) as exc:
+                except ModelValidationUnavailable:
                     shutil.rmtree(asset_root, ignore_errors=True)
-                    return jsonify({"message": str(exc)}), 400
-                except InvalidHeifError as exc:
+                    return jsonify({"message": "GLB validation unavailable."}), 503
+                except (
+                    InvalidPdfError,
+                    InvalidImageError,
+                    InvalidHeifError,
+                    ModelValidationError,
+                ) as exc:
                     shutil.rmtree(asset_root, ignore_errors=True)
                     return jsonify({"message": str(exc)}), 400
                 except Exception as exc:
@@ -1189,9 +1244,13 @@ def create_app() -> Flask:
         thumb128_url = f"{asset_url}?derivative=thumb128.jpg"
         thumb256_url = f"{asset_url}?derivative=thumb256.jpg"
 
+        # Preserve legacy metadata conventions for existing media types.
+        metadata_name = (
+            original_name if media_type is MediaType.MODEL3D else upload_file.filename
+        )
         resource_data: dict[str, str | list[str]] = {
             "dcterms:type": classification.dcterms_type,
-            "shared:originalName": upload_file.filename,
+            "shared:originalName": metadata_name,
             "shared:originalMimeType": classification.original_mime_type,
             # For images, serverUrl is the IIIF base; for other media, it is the Caddy base.
             "shared:serverUrl": (
@@ -1204,12 +1263,22 @@ def create_app() -> Flask:
             # Store the logical folder (relative to IMAGE_ROOT) for later retrieval / housekeeping
             "shared:path": asset_base_rel.as_posix(),
             "shared:mediaAccessMode": "local",
+            "shared:checksum": stored_original.sha256,
         }
         if existing_resource is None:
             if roles:
                 resource_data["attachedToRole"] = roles
+            # Clients may repeat calculated fields, but cannot relabel e.g. a
+            # PDF as a validated GLB. Exclude both OLDAP property spellings.
+            managed = set(resource_data)
+            if media_type is MediaType.MODEL3D:
+                # A local model and its optional preview share the same ACL.
+                managed.update({"shared:mediaUrl", "shared:thumbnailUrl"})
             for key in request.form.keys():
-                if key not in required_form_fields:
+                canonical = key.replace(
+                    "http://oldap.org/shared#", "shared:", 1
+                ).replace("http://purl.org/dc/terms/", "dcterms:", 1)
+                if key not in required_form_fields and canonical not in managed:
                     resource_data[key] = request.form.getlist(key)
             if staging_target is not None:
                 # These relations are authoritative results of the OLDAP target
@@ -1219,9 +1288,6 @@ def create_app() -> Flask:
                     "stagingFolderIri"
                 ]
                 resource_data["shared:stagingStatus"] = "shared:StagingStatusNew"
-        # Integrity metadata is always server-managed. Assign it after optional
-        # client metadata so a multipart field can never spoof the digest.
-        resource_data["shared:checksum"] = stored_original.sha256
 
         if existing_resource is not None:
             try:
@@ -1298,14 +1364,16 @@ def create_app() -> Flask:
                 "imageId": identifier,  # backwards compatibility
                 "iri": response["iri"],
                 "attachedToExistingResource": existing_resource_iri is not None,
-                "originalName": upload_file.filename,
+                "originalName": metadata_name,
                 "originalMimeType": classification.original_mime_type,
                 "checksum": stored_original.sha256,
                 "derivativeName": derivative_name,
                 "mediaType": media_type.value,
                 "dctermsType": classification.dcterms_type,
                 "protocol": classification.protocol,
-                "iiifInfoUrl": iiif_info_url,
+                "iiifInfoUrl": (
+                    None if media_type is MediaType.MODEL3D else iiif_info_url
+                ),
                 "assetUrl": asset_url,
                 "storedPath": asset_base_rel.as_posix(),
                 "thumb128Name": (

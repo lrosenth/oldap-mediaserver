@@ -53,6 +53,37 @@ def test_upload_classification_is_explicitly_hint_based() -> None:
     assert by_name.original_mime_type == "application/pdf"
 
 
+@pytest.mark.parametrize(
+    "mime", [None, "", "application/octet-stream", "model/gltf-binary"]
+)
+def test_glb_routing_uses_canonical_metadata(mime):
+    """Missing browser metadata must not select the generic custom protocol."""
+    result = classify_upload("Model.GLB", mime, "GLB")
+
+    assert result.media_type is MediaType.MODEL3D
+    assert result.target_format == "glb"
+    assert result.original_mime_type == "model/gltf-binary"
+    assert result.dcterms_type == "dcmitype:Dataset"
+    assert result.protocol == "http"
+    assert classify_upload("Model.GLB", mime, None) == result
+
+
+@pytest.mark.parametrize(
+    ("filename", "mime", "target"),
+    [
+        ("model.glb", "image/jpeg", None),
+        ("model.gltf", "model/gltf-binary", None),
+        ("model.gltf", "model/gltf+json", "GLB"),
+        ("model.glb", "model/gltf-binary", "PDF"),
+        ("image.png", "image/png", "GLB"),
+    ],
+)
+def test_glb_routing_rejects_conflicting_hints(filename, mime, target):
+    """No alternate media route may accept a mismatched model target."""
+    with pytest.raises(ValueError):
+        classify_upload(filename, mime, target)
+
+
 def test_heif_upload_hints_and_content_brands_are_normalized() -> None:
     """HEIF extensions work without a browser MIME while AVIF stays separate."""
 

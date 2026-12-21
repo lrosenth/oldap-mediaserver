@@ -1,5 +1,11 @@
 # oldap-mediaserver Codex Context
 
+- Production serves GLB via a [scoped AMD64 pin](docs/glb-validation.md#production-installation-2026-12-21) with the Home-tested filesystem and corrected Caddy asset origin matcher.
+
+- Home uses a directly loaded, digest-pinned AMD64 GLB candidate with range-aware Caddy headers. Preserve the [offline bundle and rollback selection](docs/glb-validation.md#home-installation-2026-12-21) until a published release supersedes it.
+
+- Single-file GLB uploads use separate constrained validation and preview processes. The model3d asset keeps a byte-identical web.glb, optional JPEG thumbnails and standard HTTP asset permissions. See [delivery and local test dependencies](docs/glb-validation.md).
+
 - Mediahelper build/publication (2026-11-10): root and component docker-build/docker-image now only snapshot, build/load and verify AMD64/ARM64; docker-publish/docker-push promote accepted IDs without rebuild or latest updates. Explicit allowlisted contexts and receipts live in ignored build/mediahelper/<version> or IMAGE_BUNDLE. Existing tags fail closed; deployment remains separate. See docs/mediahelper-image-workflow.md. Legacy Cantaloupe Make behavior is unchanged.
 
 - Checkout consolidation (2026-11-10): OLDAP/oldap-mediaserver main is primary and includes the accepted Jena-era authorization, HE-AAC and graceful mobile shutdown changes. Old local edits were identical/superseded and are retained in a named stash plus Git safety archive. Full suite and isolated Docker signal checks pass; only a nondeterministic test and local Poetry workflow were corrected. No deployment/version change. Build/publish separation and local image refresh remain next steps. See docs/consolidation-20261110.md.

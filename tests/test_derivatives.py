@@ -137,3 +137,33 @@ def test_validated_text_is_copied_as_the_canonical_document_derivative(
     assert result.primary == derived / "document.txt"
     assert result.primary.read_bytes() == source.read_bytes()
     assert result.thumbnails == ()
+
+
+def test_model_derivatives_render_once_and_keep_original_bytes(tmp_path: Path) -> None:
+    """Use one offline render as the source for both authorized JPEG variants."""
+    from PIL import Image
+
+    source = tmp_path / "sample.glb"
+    source.write_bytes(b"validated mesh")
+    derived = tmp_path / "derived"
+    derived.mkdir()
+    renders = []
+
+    def render(path):
+        renders.append(path)
+        return Image.new("RGB", (512, 512), "red")
+
+    processor = DerivativeProcessor()
+    processor.model_renderer = render
+    result = processor.generate(
+        source, derived, classify_upload("sample.glb", "", "GLB")
+    )
+    assert renders == [source]
+    assert result.primary == derived / "web.glb"
+    assert result.primary.read_bytes() == source.read_bytes()
+    assert result.thumbnails == (derived / "thumb128.jpg", derived / "thumb256.jpg")
+    for size, path in zip((128, 256), result.thumbnails, strict=True):
+        with Image.open(path) as image:
+            assert image.size == (size, size)
+            assert image.format == "JPEG"
+            assert image.getpixel((0, 0))[0] > 240

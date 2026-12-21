@@ -33,6 +33,8 @@ from image_normalization import (
     validate_source_pages,
 )
 
+from model_preview import ModelPreviewError, render_model_preview
+
 from media import (
     InvalidPdfError,
     MediaType,
@@ -73,6 +75,7 @@ class DerivativeProcessor:
         # not require an initialized native image loader at construction time.
         self.vips_loader: Callable[..., object] | None = None
         self.pdf_renderer = convert_from_path
+        self.model_renderer = render_model_preview
 
     def generate(
         self,
@@ -111,6 +114,27 @@ class DerivativeProcessor:
                 primary = derived_directory / "web.m4a"
                 self._create_m4a(source, primary)
             return DerivativeResult(primary=primary)
+
+        if media_type is MediaType.MODEL3D:
+            # The upload gate has already validated this self-contained GLB.
+            # Preserve its exact bytes and allow a missing preview only when
+            # the isolated renderer fails. Storage failures must abort upload.
+            primary = derived_directory / "web.glb"
+            shutil.copyfile(source, primary)
+            try:
+                preview = self.model_renderer(source)
+            except ModelPreviewError:
+                self.logger.warning("GLB preview unavailable, using icon fallback")
+                return DerivativeResult(primary=primary)
+            thumbnails = self._thumbnail_paths(derived_directory)
+            with preview:
+                for path in thumbnails:
+                    size = self._thumbnail_size(path)
+                    with preview.resize(
+                        (size, size), Image.Resampling.LANCZOS
+                    ) as thumbnail:
+                        thumbnail.save(path, format="JPEG", quality=85, optimize=True)
+            return DerivativeResult(primary=primary, thumbnails=thumbnails)
 
         if media_type is MediaType.DOCUMENT:
             if classification.target_format == "txt":

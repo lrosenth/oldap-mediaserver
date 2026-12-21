@@ -61,12 +61,13 @@
 				defer
 			}
 
-			@asset_cors header X-Oldap-Cors-Allow-Origin *
+			# An absent forward_auth header may be copied as a literal placeholder.
+			@asset_cors header_regexp X-Oldap-Cors-Allow-Origin ^(https?://[^[:space:]/]+|[*])$
 			header @asset_cors {
 				Access-Control-Allow-Origin "{http.request.header.X-Oldap-Cors-Allow-Origin}"
 				Access-Control-Allow-Methods "GET, HEAD, OPTIONS"
-				Access-Control-Allow-Headers "Authorization, Content-Type"
-				Access-Control-Expose-Headers "Content-Disposition"
+				Access-Control-Allow-Headers "Authorization, Content-Type, Range"
+				Access-Control-Expose-Headers "Content-Disposition, Accept-Ranges, Content-Range"
 				Vary "Origin"
 				defer
 			}

@@ -1,3 +1,33 @@
+### Update 2026-12-21 01:30
+- Decisions: Promote the exact Home AMD64 filesystem with production version metadata under an independent registry digest. Keep latest unchanged.
+- Implementation: Verified four image changes only, drained under both API locks and activated 6de25ba703f7. Validated and reloaded asset CORS and range headers. HTTPS health and positive/negative preflight passed. SIPI and Caddy retained IDs. Host checks passed with 478 tests, 20 skipped and four subtests.
+- Open: Full live synthetic acceptance is coordinated with FasnachtsPage.
+- Risks/Assumptions: AMD64 only. Preserve compatible readers during rollback. See docs/glb-validation.md for backups.
+
+### Update 2026-12-21 01:06
+- Decisions: Match actual HTTP(S) origins or an explicit helper wildcard to exclude Caddy 2.8's missing forward-auth header placeholder.
+- Implementation: Updated the local and deployed Caddy templates and regression test. Validated and reloaded Home in place. The synthetic public model passed 24 signed and unsigned GET, HEAD and range combinations across four origin cases.
+- Open: None on Home. Preserve the matcher on future proxy updates.
+- Risks/Assumptions: Anonymous access to a public asset remains available outside browser CORS. The previous Home proxy config is Caddyfile.before-home-glb-origin-20261221.
+
+### Update 2026-12-21 01:00
+- Decisions: Update Home only using a preloaded AMD64 candidate derived from accepted v0.2.18. Preserve credentials, SIPI and the existing CORS origin allowlist.
+- Implementation: Drained and replaced four services with digest eb1fc14de98b. Synchronized the Ansible Caddy template and live asset headers, checked local and deployed templates and reloaded Caddy. Native triangle validation/preview, PID 1 shutdown, HTTPS health and positive/negative preflight passed. Host tests 478 passed, 20 skipped, four subtests passed.
+- Open: Coordinate browser and publication acceptance with FasnachtsPage. No Production change or registry publication.
+- Risks/Assumptions: Keep the offline bundle and installed rollback files in docs/glb-validation.md. Home DNS required controller-only address overrides.
+
+### Update 2026-12-21 00:02
+- Decisions: Serve prepared GLBs through the existing HTTP asset policy. Allow missing thumbnails only on renderer failure.
+- Implementation: Preserve original and web.glb, render bounded JPEGs offline, enforce MIME and support Unicode downloads, byte ranges and original export. Host 476 passed, 20 skipped. ARM64 image 225 passed including all host skips. Isolated Caddy 2.8 verified Piccolo hashes, previews, GET/HEAD/range, CORS, private/public access and token denials.
+- Open: Verify the actual OLDAP API lifecycle separately. No deployment.
+- Risks/Assumptions: Registry and visibility were simulated. Posters approximate opaque base color. Source provenance stays in a private inventory.
+
+### Update 2026-12-20 23:55
+- Decisions: Validate static GLB single uploads as Dataset/model/gltf-binary before preservation. ZIP and mobile policies stay unchanged.
+- Implementation: Added bounded Python/Pillow and Khronos validation, protected derived metadata, packaged Node in mediahelper, and documented the profile. Host suite 461 passed, 20 skipped. Local ARM64 image passed 111 upload/media checks and 42 native/worker tests including all host skips. Piccolo passed offline.
+- Open: Return 501 after validation until GLB preservation, previews and delivery are implemented. No deployment.
+- Risks/Assumptions: Host tests require npm ci in mediaserver. Linux enforces the production parser sandbox.
+
 ### Update 2026-12-14 21:37
 - Decisions: Promote the two accepted mediahelper images from fc9c55d without updating latest.
 - Implementation: Published lrosenth/oldap-mediahelper:v0.2.18@sha256:5ab58530634c5baa53d90157080041ec44ad195348cd352b0e9ca2bad725f569. Registry platform manifests match the accepted AMD64 and ARM64 builds.

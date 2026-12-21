@@ -235,3 +235,6 @@ fasnacht-media-*
 # Generated local service selectors and policy; owned by the native updater.
 /.local-services-images.json
 /.local-services-policy.lua
+
+# Local GLB validator dependencies
+/mediaserver/node_modules/

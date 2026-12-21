@@ -237,3 +237,28 @@ def test_internal_route_rejects_invalid_json_without_exposing_details(
     )
     assert response.status_code == 400
     assert response.get_json() == {"message": "Invalid export source request."}
+
+
+def test_glb_export_identifies_original_independently_of_host_mime(
+    tmp_path, monkeypatch
+):
+    """Resolve the actual named source and hash its bytes, never the web derivative."""
+    from test_model_validation import textured_glb
+
+    content = textured_glb()
+    name = "Instrument 01.GLB"
+    path = tmp_path / "museum/model3d/asset-one/original" / name
+    path.parent.mkdir(parents=True)
+    path.write_bytes(content)
+    monkeypatch.setattr(
+        "export_sources.mimetypes.guess_type", lambda *a, **kw: (None, None)
+    )
+    references = parse_export_source_request(
+        _payload(originalName=name, storagePathCandidate="museum/model3d")
+    )
+    (source,) = resolve_export_sources(tmp_path, references)
+    assert source.original_name == name
+    assert source.original_mime_type == "model/gltf-binary"
+    assert source.sha256 == hashlib.sha256(content).hexdigest()
+    assert source.size_bytes == len(content)
+    assert source.storage_path == path.relative_to(tmp_path).as_posix()

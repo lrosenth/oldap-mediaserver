@@ -53,6 +53,13 @@ RUN mkdir -p /opt/grok/licenses/lcms2 /opt/grok/licenses/fmt \
  && cp /build/_deps/fmt-src/LICENSE /opt/grok/licenses/fmt/ \
  && cp /src/src/include/spdlog/cmake/fmtlib.cmake /opt/grok/licenses/fmt/
 
+# Install integrity-locked GLB validation and preview dependencies without
+# lifecycle scripts. Check the native image decoder on each target platform.
+FROM node:22-bookworm-slim AS glb
+WORKDIR /validator
+COPY mediaserver/package.json mediaserver/package-lock.json ./
+RUN npm ci --ignore-scripts --omit=dev --no-audit --no-fund
+
 # --- Final runtime image ---
 FROM python:3.14-slim
 
@@ -99,6 +106,10 @@ RUN ln -s /opt/verapdf/verapdf /usr/local/bin/verapdf
 COPY --from=requirements /build/requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r /app/requirements.txt
 
+COPY --from=glb /usr/local/bin/node /usr/local/bin/node
+COPY --from=glb /validator/node_modules /app/node_modules
+RUN node -e 'require("gltf-validator"); require("sharp"); require("@gltf-transform/extensions")'
+
 # Your Flask app (mediaserver is a subdir; paths are relative to repo-root build context)
 COPY mediaserver/app.py /app/app.py
 COPY mediaserver/config.py /app/config.py
@@ -117,6 +128,10 @@ COPY mediaserver/ingest_service.py /app/ingest_service.py
 COPY mediaserver/ingest_worker.py /app/ingest_worker.py
 COPY mediaserver/parser_sandbox.py /app/parser_sandbox.py
 COPY mediaserver/media.py /app/media.py
+COPY mediaserver/model_validation.py /app/model_validation.py
+COPY mediaserver/model_preview.py /app/model_preview.py
+COPY mediaserver/render_glb.cjs /app/render_glb.cjs
+COPY mediaserver/validate_glb.cjs /app/validate_glb.cjs
 COPY mediaserver/mobile_staging.py /app/mobile_staging.py
 COPY mediaserver/mobile_media_assets.py /app/mobile_media_assets.py
 COPY mediaserver/mobile_media_commit.py /app/mobile_media_commit.py

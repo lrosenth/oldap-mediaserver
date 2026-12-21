@@ -21,6 +21,7 @@ from typing import Any, Callable
 
 
 PDF_MIME_TYPE = "application/pdf"
+GLB_MIME_TYPE = "model/gltf-binary"
 HEIF_EXTENSION_MIME_TYPES = {
     ".heic": "image/heic",
     ".heif": "image/heif",
@@ -49,6 +50,7 @@ class MediaType(str, Enum):
     AUDIO = "audio"
     VIDEO = "video"
     DOCUMENT = "document"
+    MODEL3D = "model3d"
     OTHER = "other"
 
 
@@ -98,6 +100,9 @@ def detect_upload_media_type(
     """Classify a legacy upload from declared MIME and filename hints."""
 
     declared = (declared_mime_type or "").lower()
+    # Route GLB claims explicitly even when the OS has no glTF MIME table.
+    if Path(filename or "").suffix.casefold() == ".glb":
+        return MediaType.MODEL3D
     detected = _media_type_from_mime(declared)
     if detected is not MediaType.OTHER:
         return detected
@@ -225,6 +230,8 @@ def _media_type_from_mime(mime_type: str) -> MediaType:
         return MediaType.AUDIO
     if mime_type.startswith("video/"):
         return MediaType.VIDEO
+    if mime_type == GLB_MIME_TYPE:
+        return MediaType.MODEL3D
     if mime_type == PDF_MIME_TYPE:
         return MediaType.DOCUMENT
     return MediaType.OTHER
@@ -239,6 +246,7 @@ def validate_target_format(media_type: MediaType, raw: str | None) -> str:
         MediaType.VIDEO: ({"mp4"}, "mp4"),
         MediaType.AUDIO: ({"m4a", "mp3"}, "mp3"),
         MediaType.DOCUMENT: ({"pdf"}, "pdf"),
+        MediaType.MODEL3D: ({"glb"}, "glb"),
     }
     try:
         allowed, default = allowed_and_default[media_type]
@@ -263,6 +271,20 @@ def classify_upload(
     media_type = detect_upload_media_type(filename, declared_mime_type)
     target_format = validate_target_format(media_type, requested_target_format)
     declared = (declared_mime_type or "").lower()
+    if media_type is MediaType.MODEL3D:
+        if Path(filename).suffix.casefold() != ".glb" or declared not in {
+            "",
+            "application/octet-stream",
+            GLB_MIME_TYPE,
+        }:
+            raise ValueError("Expected a .glb file with a compatible GLB MIME type.")
+        return UploadClassification(
+            media_type=media_type,
+            target_format=target_format,
+            original_mime_type=GLB_MIME_TYPE,
+            dcterms_type="dcmitype:Dataset",
+            protocol="http",
+        )
     heif_extension_mime = HEIF_EXTENSION_MIME_TYPES.get(
         Path(filename or "").suffix.casefold()
     )

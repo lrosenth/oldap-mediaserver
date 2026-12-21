@@ -138,6 +138,15 @@ def test_snapshot_excludes_local_secrets_and_media_dump(tmp_path):
     release.snapshot(tmp_path / "context")
     files = release.hashes(tmp_path / "context")
     assert "mediaserver/mobile_upload_worker.py" in files
+    assert {
+        "mediaserver/model_validation.py",
+        "mediaserver/validate_glb.cjs",
+        "mediaserver/model_preview.py",
+        "mediaserver/render_glb.cjs",
+        "mediaserver/package.json",
+        "mediaserver/package-lock.json",
+    } <= files.keys()
+    assert not any("node_modules" in name for name in files)
     assert "pyproject.toml" in files and "poetry.lock" in files
     assert not any(".env" in name or name.endswith(".tar.gz") for name in files)
 

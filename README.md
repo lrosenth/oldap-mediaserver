@@ -19,6 +19,10 @@ The design goal is a clean separation between:
 
 This keeps URLs stable even if derivatives are regenerated.
 
+## Static 3D models
+
+Upload prepared static GLB files via `/upload`. The helper validates each model, preserves the original, creates a byte-identical HTTP derivative and renders two optional JPEG previews. See [GLB delivery, limits and local npm setup](docs/glb-validation.md).
+
 ## Storage layout
 
 Files are stored under a project and media-type folder. Each uploaded item gets its own asset folder identified by `assetId` (or more generally `identifier`).
